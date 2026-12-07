@@ -17,6 +17,20 @@ export const MethodologyView: React.FC = () => {
         </p>
       </section>
 
+      <section className="panel-box" style={{ marginBottom: '24px' }}>
+        <h2 className="panel-heading">Optional: Free LLM Synthesis of the Central Article</h2>
+        <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', lineHeight: 1.55, margin: 0 }}>
+          Every article ships with a deterministic, fully sourced synthesis written from the cluster’s
+          verified material. Readers who want a more fluid prose rewrite can regenerate the article
+          with a free LLM — Chrome’s on-device Gemini Nano, an in-browser WebLLM (Llama 3.2 3B),
+          Gemini/Groq/OpenRouter free tiers with their own keys, or local Ollama. All routes send
+          only the same verified cluster bundle to the model (system rules: ground every claim,
+          attribute camp framings, never invent). Keys are stored exclusively in the reader’s
+          browser; AI-written versions are always labeled and link back to the linked sources, with
+          one-click revert to the verified template.
+        </p>
+      </section>
+
       <div className="dossier-two-col">
         <div className="panel-box">
           <h2 className="panel-heading">Five Flaws Identified in Peer Research</h2>
