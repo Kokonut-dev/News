@@ -1629,3 +1629,105 @@ a {
     color: #000;
   }
 }
+
+/* ==========================================================================
+   FREE LLM SYNTHESIS PANEL & AI ARTICLE BANNER
+   ========================================================================== */
+.ai-panel-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.ai-panel-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ai-panel-note {
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin: 4px 0 10px;
+  line-height: 1.45;
+}
+.ai-key-input {
+  border: 1px solid var(--rule-hairline);
+  background: var(--bg-paper);
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-primary);
+}
+.ai-key-input:focus-visible {
+  outline: 2.5px solid var(--ink-primary);
+  outline-offset: 1px;
+}
+.ai-key-signup {
+  font-size: 11.5px;
+  color: var(--lean-left-strong);
+  margin-top: 4px;
+  display: inline-block;
+}
+.ai-key-signup:hover {
+  text-decoration: underline;
+}
+.ai-generate-btn {
+  width: 100%;
+  justify-content: center;
+}
+.ai-panel-status {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  margin: 8px 0 0;
+}
+.ai-panel-error {
+  font-size: 11.5px;
+  color: var(--lean-right-strong);
+  border: 1px solid var(--lean-right-soft);
+  background: var(--tint-right);
+  padding: 8px 10px;
+  margin: 8px 0 0;
+  line-height: 1.4;
+}
+.ai-synthesis-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--rule-medium);
+  background: var(--bg-sunken);
+  border-left: 4px solid var(--ink-primary);
+  padding: 10px 14px;
+  margin-bottom: 18px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+.ai-model-tag {
+  display: inline-block;
+  margin-left: 8px;
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+.ai-inline-heading {
+  border-bottom: none;
+  padding-bottom: 0;
+  margin-top: 24px;
+  font-size: 13px;
+}
+.spin {
+  animation: parallax-spin 1s linear infinite;
+}
+@keyframes parallax-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

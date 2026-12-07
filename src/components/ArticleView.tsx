@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Printer,
@@ -8,12 +8,24 @@ import {
   AlertTriangle,
   ExternalLink,
   ScrollText,
+  PenLine,
+  Loader2,
+  RotateCcw,
+  KeyRound,
 } from 'lucide-react';
 import { NewsSource, PoliticalLean, StoryCluster } from '../../shared/types';
 import {
   buildCentralArticle,
   centralArticleToPlainText,
 } from '../../shared/synthesis';
+import { buildSynthesisPrompt } from '../../shared/llm-prompt';
+import {
+  FREE_LLM_PROVIDERS,
+  LlmProviderId,
+  generateFreeLlmArticle,
+  loadStoredKeys,
+  storeKey,
+} from '../utils/llm';
 import { formatRelativeUtc } from '../utils/labels';
 
 interface Props {
@@ -30,15 +42,112 @@ export const ArticleView: React.FC<Props> = ({
   onBackToWire,
 }) => {
   const [copied, setCopied] = useState<boolean>(false);
+  const [aiProvider, setAiProvider] = useState<LlmProviderId>(() => {
+    try {
+      const saved = localStorage.getItem('parallax_llm_provider_v1');
+      return (FREE_LLM_PROVIDERS.some((p) => p.id === saved) ? saved : 'gemini-free') as LlmProviderId;
+    } catch {
+      return 'gemini-free';
+    }
+  });
+  const [aiKey, setAiKey] = useState<string>(() => {
+    try {
+      return loadStoredKeys()[aiProvider] || '';
+    } catch {
+      return '';
+    }
+  });
+  const [aiBusy, setAiBusy] = useState<boolean>(false);
+  const [aiProgress, setAiProgress] = useState<string>('');
+  const [aiError, setAiError] = useState<string>('');
+  const [aiText, setAiText] = useState<string>('');
+  const [aiMeta, setAiMeta] = useState<{ provider: string; model: string } | null>(null);
+
   const article = useMemo(
     () => buildCentralArticle(story, sourcesMap, customOverrides),
     [story, sourcesMap, customOverrides]
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('parallax_llm_provider_v1', aiProvider);
+      setAiKey(loadStoredKeys()[aiProvider] || '');
+    } catch {
+      // ignore
+    }
+    setAiError('');
+  }, [aiProvider]);
+
+  // Reset any AI draft when switching stories
+  useEffect(() => {
+    setAiText('');
+    setAiMeta(null);
+    setAiError('');
+    setAiProgress('');
+  }, [story.id]);
+
+  const providerInfo = FREE_LLM_PROVIDERS.find((p) => p.id === aiProvider)!;
+
+  const handleGenerateAiArticle = async () => {
+    setAiBusy(true);
+    setAiError('');
+    setAiProgress('Preparing grounded prompt from verified material…');
+    try {
+      const { system, user } = buildSynthesisPrompt(story, article);
+      const result = await generateFreeLlmArticle({
+        system,
+        user,
+        provider: aiProvider,
+        model: providerInfo.defaultModel,
+        apiKey: aiKey,
+        onProgress: (msg) => setAiProgress(msg),
+      });
+      if (aiKey.trim()) {
+        storeKey(aiProvider, aiKey);
+      }
+      setAiText(result.text);
+      setAiMeta({ provider: providerInfo.label, model: result.model });
+      setAiProgress('');
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Generation failed.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleRevertToTemplate = () => {
+    setAiText('');
+    setAiMeta(null);
+    setAiError('');
+    setAiProgress('');
+  };
+
+  // Parse AI markdown-ish output into renderable blocks (headings + paragraphs)
+  const aiBlocks = useMemo(() => {
+    if (!aiText) return [];
+    return aiText
+      .split(/\n{2,}/)
+      .map((block) => block.trim())
+      .filter(Boolean)
+      .map((block) => {
+        const heading = block.match(/^#{1,6}\s+(.+)$/) || block.match(/^\*\*(.+)\*\*:?$/);
+        if (heading) {
+          return { type: 'heading' as const, text: heading[1].replace(/\*\*/g, '').trim() };
+        }
+        return { type: 'paragraph' as const, text: block.replace(/\*\*/g, '') };
+      });
+  }, [aiText]);
+
+  const aiWordCount = useMemo(
+    () => (aiText ? aiText.split(/\s+/).filter(Boolean).length : 0),
+    [aiText]
   );
   const isDeveloping = story.verificationStatus === 'developing-single-source';
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(centralArticleToPlainText(article));
+      const text = aiText ? aiText.trim() : centralArticleToPlainText(article);
+      await navigator.clipboard.writeText(text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2200);
     } catch {
@@ -102,10 +211,15 @@ export const ArticleView: React.FC<Props> = ({
 
         <div className="article-byline-row">
           <div className="article-byline-main">
-            <span className="article-byline">{article.byline}</span>
+            <span className="article-byline">
+              {aiText ? `${aiMeta?.provider ?? 'Free LLM'} — AI synthesis` : article.byline}
+            </span>
             <span className="mono article-byline-meta">
-              {article.wordCount} words · {article.readingTimeMin} min read · Updated{' '}
-              {formatRelativeUtc(article.updatedAt)}
+              {aiText ? aiWordCount : article.wordCount} words ·{' '}
+              {aiText
+                ? Math.max(1, Math.ceil(aiWordCount / 210))
+                : article.readingTimeMin}{' '}
+              min read · Updated {formatRelativeUtc(article.updatedAt)}
             </span>
           </div>
           {article.topicTags.length > 0 && (
@@ -123,7 +237,38 @@ export const ArticleView: React.FC<Props> = ({
       <div className="article-columns">
         {/* Main reading column */}
         <div className="article-body">
-          {article.sections.map((section) => (
+          {aiText && (
+            <div className="ai-synthesis-banner" role="status">
+              <div>
+                <strong>AI synthesis ({aiMeta?.provider})</strong> — generated from the same
+                corroborated material below the banner. Read alongside the linked sources; wording
+                may err.
+                {aiMeta?.model && (
+                  <span className="mono ai-model-tag">model: {aiMeta.model}</span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="btn-editorial"
+                onClick={handleRevertToTemplate}
+              >
+                <RotateCcw size={12} aria-hidden="true" />
+                Revert to verified template
+              </button>
+            </div>
+          )}
+
+          {aiText
+            ? aiBlocks.map((block, idx) =>
+                block.type === 'heading' ? (
+                  <h2 key={idx} className="article-section-heading ai-inline-heading">
+                    {block.text}
+                  </h2>
+                ) : (
+                  <p key={idx}>{block.text}</p>
+                )
+              )
+            : article.sections.map((section) => (
             <section key={section.id} className="article-section" aria-labelledby={section.heading ? `sec-${section.id}` : undefined}>
               {section.heading && (
                 <h2 id={`sec-${section.id}`} className="article-section-heading">
@@ -181,6 +326,88 @@ export const ArticleView: React.FC<Props> = ({
 
         {/* Bias adjustment rail */}
         <aside className="article-rail no-print" aria-label="Bias adjustments applied">
+          <div className="rail-section">
+            <h2 className="rail-title">
+              <PenLine size={14} aria-hidden="true" />
+              <span>Free LLM synthesis</span>
+            </h2>
+            <p className="rail-desc">
+              Have a free model write this article from the exact same corroborated material —
+              nothing else. Keys (if any) stay in this browser. No server round-trip; the default
+              providers cost nothing.
+            </p>
+
+            <div className="ai-panel-field">
+              <label htmlFor="ai-provider" className="ai-panel-label">
+                Provider
+              </label>
+              <select
+                id="ai-provider"
+                className="editorial-select"
+                value={aiProvider}
+                onChange={(e) => setAiProvider(e.target.value as LlmProviderId)}
+              >
+                {FREE_LLM_PROVIDERS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="ai-panel-note">{providerInfo.note}</p>
+
+            {providerInfo.requiresKey && (
+              <div className="ai-panel-field">
+                <label htmlFor="ai-key" className="ai-panel-label">
+                  <KeyRound size={11} aria-hidden="true" /> {providerInfo.keyLabel}
+                </label>
+                <input
+                  id="ai-key"
+                  type="password"
+                  className="ai-key-input"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={providerInfo.keyPlaceholder}
+                  value={aiKey}
+                  onChange={(e) => setAiKey(e.target.value)}
+                />
+                <a
+                  className="ai-key-signup"
+                  href={providerInfo.keySignupUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Get a free key →
+                </a>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn-editorial-solid ai-generate-btn"
+              onClick={handleGenerateAiArticle}
+              disabled={aiBusy || (providerInfo.requiresKey && !aiKey.trim())}
+              aria-busy={aiBusy}
+            >
+              {aiBusy ? (
+                <Loader2 size={14} aria-hidden="true" className="spin" />
+              ) : (
+                <PenLine size={14} aria-hidden="true" />
+              )}
+              {aiBusy ? 'Writing…' : aiText ? 'Regenerate article' : 'Generate full article'}
+            </button>
+            {aiBusy && aiProgress && (
+              <p className="ai-panel-status mono" role="status">
+                {aiProgress}
+              </p>
+            )}
+            {aiError && (
+              <p className="ai-panel-error" role="alert">
+                {aiError}
+              </p>
+            )}
+          </div>
+
           <div className="rail-section">
             <h2 className="rail-title">
               <ScrollText size={14} aria-hidden="true" />
