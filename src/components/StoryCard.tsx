@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import { ArrowUpRight, Columns3, FileCheck2, AlertTriangle } from 'lucide-react';
 import { NewsSource, PoliticalLean, StoryCluster } from '../../shared/types';
-import { computeCoverageDistribution, resolveEffectiveLean } from '../../shared/analyzer';
+import {
+  computeCoverageDistribution,
+  extractKeyEntities,
+  resolveEffectiveLean,
+} from '../../shared/analyzer';
 import { SpectrumBar } from './SpectrumBar';
 import {
   formatLeanLabel,
@@ -15,7 +19,7 @@ interface Props {
   isLead?: boolean;
   sourcesMap: Record<string, NewsSource>;
   customOverrides: Record<string, PoliticalLean>;
-  onOpenStory: (storyId: string) => void;
+  onOpenStory: (storyId: string, focus?: 'article' | 'dossier') => void;
 }
 
 export const StoryCard: React.FC<Props> = ({
@@ -42,6 +46,11 @@ export const StoryCard: React.FC<Props> = ({
   });
 
   const isDeveloping = story.verificationStatus === 'developing-single-source';
+
+  const topicTags = React.useMemo(() => {
+    const pool = `${story.neutralHeadline} ${story.agreedFacts.join(' ')}`;
+    return [...extractKeyEntities(pool)].slice(0, 4);
+  }, [story]);
 
   return (
     <article className={isLead ? 'lead-dispatch' : 'story-card'}>
@@ -80,14 +89,28 @@ export const StoryCard: React.FC<Props> = ({
         </div>
       </div>
 
-      <h2
-        className={isLead ? 'lead-headline' : 'story-card-headline'}
-        onClick={() => onOpenStory(story.id)}
-      >
-        {story.neutralHeadline}
+      <h2 className={isLead ? 'lead-headline' : 'story-card-headline'}>
+        <button
+          type="button"
+          className="headline-open-btn"
+          onClick={() => onOpenStory(story.id)}
+          aria-label={`Open full central article: ${story.neutralHeadline}`}
+        >
+          {story.neutralHeadline}
+        </button>
       </h2>
 
       <p className={isLead ? 'lead-subhead' : 'story-card-subhead'}>{story.subhead}</p>
+
+      {topicTags.length > 0 && (
+        <ul className="topic-tag-row" aria-label="Topic tags">
+          {topicTags.map((tag) => (
+            <li key={tag} className="topic-tag">
+              #{tag}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {showHeadlinesInline && (
         <div className="tri-headline-grid">
@@ -210,10 +233,10 @@ export const StoryCard: React.FC<Props> = ({
           <button
             type="button"
             className="btn-editorial-solid"
-            onClick={() => onOpenStory(story.id)}
+            onClick={() => onOpenStory(story.id, 'article')}
           >
-            Full Framing Dossier
-            <ArrowUpRight size={13} />
+            Read Full Article
+            <ArrowUpRight size={13} aria-hidden="true" />
           </button>
         </div>
       </div>

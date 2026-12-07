@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Search, Sun, Moon, ArrowUpRight } from 'lucide-react';
 import {
+  MotionConfig,
+  AnimatePresence,
+  motion,
+} from 'framer-motion';
+import {
   NewsSource,
   PoliticalLean,
   StoryArticle,
@@ -11,7 +16,8 @@ import { NEWS_SOURCES, SOURCE_MAP } from '../shared/sources';
 import { INITIAL_STORY_CLUSTERS } from '../shared/stories';
 import { computeCoverageDistribution } from '../shared/analyzer';
 import { StoryCard } from './components/StoryCard';
-import { StoryDossier } from './components/StoryDossier';
+import { StoryView, StoryFocus } from './components/StoryView';
+import { SectionsView } from './components/SectionsView';
 import { AsymmetryView } from './components/AsymmetryView';
 import { SourceLedgerView } from './components/SourceLedgerView';
 import { WireDeskStudio } from './components/WireDeskStudio';
@@ -20,9 +26,10 @@ import { MethodologyView } from './components/MethodologyView';
 import { SpectrumBar } from './components/SpectrumBar';
 import { formatLeanLabel, formatVerificationLabel } from './utils/labels';
 
-type NavTab =
+type View =
   | 'wire'
-  | 'dossier'
+  | 'sections'
+  | 'story'
   | 'asymmetry'
   | 'sources'
   | 'studio'
@@ -42,9 +49,11 @@ const OVERRIDES_STORAGE_KEY = 'parallax_source_overrides_v1';
 const DIET_STORAGE_KEY = 'parallax_reading_ledger_v1';
 const THEME_STORAGE_KEY = 'parallax_paper_theme_v1';
 const CUSTOM_CLUSTERS_STORAGE_KEY = 'parallax_static_custom_clusters_v1';
+const SECTION_ORDER: Array<'All Desks' | StoryCategory> = CATEGORIES;
 
 export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<NavTab>('wire');
+  const [view, setView] = useState<View>('wire');
+  const [storyFocus, setStoryFocus] = useState<StoryFocus>('article');
   const [selectedStoryId, setSelectedStoryId] = useState<string>(
     INITIAL_STORY_CLUSTERS[0].id
   );
@@ -84,6 +93,7 @@ export const App: React.FC = () => {
   });
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -188,6 +198,12 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Move focus to main landmark on view change (screen reader & keyboard UX)
+  useEffect(() => {
+    mainRef.current?.focus({ preventScroll: false });
+    window.scrollTo({ top: 0 });
+  }, [view, selectedStoryId]);
+
   const sourcesMap = useMemo(() => {
     const map: Record<string, NewsSource> = { ...SOURCE_MAP };
     for (const s of sources) {
@@ -253,10 +269,15 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleOpenStory = (storyId: string) => {
+  const handleOpenStory = (storyId: string, focus: StoryFocus = 'article') => {
     setSelectedStoryId(storyId);
-    setActiveTab('dossier');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setStoryFocus(focus);
+    setView('story');
+  };
+
+  const handleOpenSection = (category: 'All Desks' | StoryCategory) => {
+    setSelectedCategory(category);
+    setView('wire');
   };
 
   const handlePublishClusters = (
@@ -333,15 +354,21 @@ export const App: React.FC = () => {
     [readEntries]
   );
 
+  const viewKey = view === 'story' ? `story-${selectedStoryId}-${storyFocus}` : view;
+
   return (
-    <div>
+    <MotionConfig reducedMotion="user">
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
+
       {/* Broadsheet Masthead */}
       <header className="masthead">
         <div className="container">
           <div className="masthead-utility">
             <div className="masthead-utility-group mono">
               <span>MONDAY, DECEMBER 7, 2026 · INTERNATIONAL EDITION</span>
-              <span>·</span>
+              <span aria-hidden="true">·</span>
               <span>
                 {stories.length} EVENT CLUSTERS / {allWireArticles.length} DISPATCHES /{' '}
                 {sources.length} INDEXED OUTLETS
@@ -358,37 +385,44 @@ export const App: React.FC = () => {
                 className="btn-editorial"
                 style={{ padding: '3px 9px', fontSize: '11.5px' }}
                 onClick={() => setTheme((prev) => (prev === 'paper' ? 'ink' : 'paper'))}
+                aria-pressed={theme === 'ink'}
+                aria-label={
+                  theme === 'paper'
+                    ? 'Switch to Late Edition (dark) theme'
+                    : 'Switch to Broadsheet Paper (light) theme'
+                }
               >
-                {theme === 'paper' ? <Moon size={12} /> : <Sun size={12} />}
+                {theme === 'paper' ? (
+                  <Moon size={12} aria-hidden="true" />
+                ) : (
+                  <Sun size={12} aria-hidden="true" />
+                )}
                 {theme === 'paper' ? 'Late Edition (Ink)' : 'Broadsheet Paper'}
               </button>
             </div>
           </div>
 
           <div className="masthead-main">
-            <div className="masthead-ear">
-              <strong>Open Ownership & Rigor Standard</strong>
+            <div className="masthead-ear" aria-hidden="true">
+              <strong>Open Ownership &amp; Rigor Standard</strong>
               <div>
                 Zero paywalls on media ownership, reporting rigor, or news-vs-opinion desk splits.
               </div>
             </div>
 
-            <div
-              className="brand-lockup"
-              onClick={() => setActiveTab('wire')}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') setActiveTab('wire');
-              }}
+            <button
+              type="button"
+              className="brand-lockup brand-lockup-btn"
+              onClick={() => setView('wire')}
+              aria-label="PARALLAX — go to Front Wire"
             >
-              <h1 className="brand-title">PARALLAX</h1>
-              <div className="brand-subtitle">
-                Cross-Spectrum Wire · Lexical Framing & Omission Ledger
-              </div>
-            </div>
+              <span className="brand-title">PARALLAX</span>
+              <span className="brand-subtitle">
+                Cross-Spectrum Wire · Lexical Framing &amp; Omission Ledger
+              </span>
+            </button>
 
-            <div className="masthead-ear masthead-ear-right">
+            <div className="masthead-ear masthead-ear-right" aria-hidden="true">
               <div style={{ textAlign: 'right' }}>
                 <strong>Deterministic Audit</strong>
                 <div>Agreed baseline facts separated from partisan spin</div>
@@ -397,328 +431,398 @@ export const App: React.FC = () => {
           </div>
 
           <nav className="nav-bar" aria-label="Primary sections">
-            <div className="nav-tabs">
+            <div className="nav-tabs" role="list">
               <button
                 type="button"
-                className={`nav-tab ${activeTab === 'wire' ? 'active' : ''}`}
-                onClick={() => setActiveTab('wire')}
+                className={`nav-tab ${view === 'wire' ? 'active' : ''}`}
+                aria-current={view === 'wire' ? 'page' : undefined}
+                onClick={() => setView('wire')}
               >
                 Front Wire <span className="nav-count">{stories.length}</span>
               </button>
 
               <button
                 type="button"
-                className={`nav-tab ${activeTab === 'dossier' ? 'active' : ''}`}
-                onClick={() => setActiveTab('dossier')}
+                className={`nav-tab ${view === 'sections' ? 'active' : ''}`}
+                aria-current={view === 'sections' ? 'page' : undefined}
+                onClick={() => setView('sections')}
               >
-                Side-by-Side Dossier
+                Sections
               </button>
 
               <button
                 type="button"
-                className={`nav-tab ${activeTab === 'asymmetry' ? 'active' : ''}`}
-                onClick={() => setActiveTab('asymmetry')}
+                className={`nav-tab ${view === 'asymmetry' ? 'active' : ''}`}
+                aria-current={view === 'asymmetry' ? 'page' : undefined}
+                onClick={() => setView('asymmetry')}
               >
-                Coverage Asymmetry <span className="nav-count">{asymmetricHighlights.length}</span>
+                Coverage Asymmetry{' '}
+                <span className="nav-count">{asymmetricHighlights.length}</span>
               </button>
 
               <button
                 type="button"
-                className={`nav-tab ${activeTab === 'sources' ? 'active' : ''}`}
-                onClick={() => setActiveTab('sources')}
+                className={`nav-tab ${view === 'sources' ? 'active' : ''}`}
+                aria-current={view === 'sources' ? 'page' : undefined}
+                onClick={() => setView('sources')}
               >
-                Source & Ownership Ledger <span className="nav-count">{sources.length}</span>
+                Source &amp; Ownership Ledger <span className="nav-count">{sources.length}</span>
               </button>
 
               <button
                 type="button"
-                className={`nav-tab ${activeTab === 'studio' ? 'active' : ''}`}
-                onClick={() => setActiveTab('studio')}
+                className={`nav-tab ${view === 'studio' ? 'active' : ''}`}
+                aria-current={view === 'studio' ? 'page' : undefined}
+                onClick={() => setView('studio')}
               >
-                Ingest & Framing Desk
+                Ingest &amp; Framing Desk
               </button>
 
               <button
                 type="button"
-                className={`nav-tab ${activeTab === 'diet' ? 'active' : ''}`}
-                onClick={() => setActiveTab('diet')}
+                className={`nav-tab ${view === 'diet' ? 'active' : ''}`}
+                aria-current={view === 'diet' ? 'page' : undefined}
+                onClick={() => setView('diet')}
               >
                 Reading Ledger <span className="nav-count">{readEntries.length}</span>
               </button>
 
               <button
                 type="button"
-                className={`nav-tab ${activeTab === 'methodology' ? 'active' : ''}`}
-                onClick={() => setActiveTab('methodology')}
+                className={`nav-tab ${view === 'methodology' ? 'active' : ''}`}
+                aria-current={view === 'methodology' ? 'page' : undefined}
+                onClick={() => setView('methodology')}
               >
                 Methodology
               </button>
             </div>
 
-            <div className="search-box">
-              <Search size={14} color="var(--ink-muted)" />
+            <div className="search-box" role="search">
+              <Search size={14} color="var(--ink-muted)" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 type="search"
                 placeholder="Search dispatches, outlets, regions..."
+                aria-label="Search dispatches, outlets and regions"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
-                  if (activeTab !== 'wire') setActiveTab('wire');
+                  if (view !== 'wire') setView('wire');
                 }}
               />
-              <span className="kbd-hint">/</span>
+              <span className="kbd-hint" aria-hidden="true">
+                /
+              </span>
             </div>
           </nav>
         </div>
       </header>
 
       {/* Main Content Area */}
-      <main className="container">
-        {activeTab === 'wire' && (
-          <>
-            <div className="desk-strip">
-              <div className="desk-filters" role="tablist" aria-label="Story category desks">
-                {CATEGORIES.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    className={`desk-chip ${selectedCategory === cat ? 'active' : ''}`}
-                    onClick={() => setSelectedCategory(cat)}
+      <main className="container" id="main-content" ref={mainRef} tabIndex={-1}>
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={viewKey}
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {view === 'wire' && (
+              <>
+                <div className="desk-strip">
+                  <div
+                    className="desk-filters"
+                    role="group"
+                    aria-label="Filter by newsroom desk"
                   >
-                    {cat}
-                  </button>
-                ))}
-              </div>
+                    {SECTION_ORDER.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`desk-chip ${selectedCategory === cat ? 'active' : ''}`}
+                        aria-pressed={selectedCategory === cat}
+                        onClick={() => setSelectedCategory(cat)}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="mono" style={{ fontSize: '11.5px', color: 'var(--ink-muted)' }}>
-                  ORDER BY:
-                </span>
-                <select
-                  aria-label="Sort story clusters"
-                  className="editorial-select"
-                  style={{ width: 'auto', padding: '4px 9px', fontSize: '12px' }}
-                  value={sortBy}
-                  onChange={(e) =>
-                    setSortBy(e.target.value as 'recent' | 'most-sources' | 'asymmetry')
-                  }
-                >
-                  <option value="recent">Latest Wire Update</option>
-                  <option value="most-sources">Highest Source Count</option>
-                  <option value="asymmetry">Greatest Coverage Asymmetry</option>
-                </select>
-              </div>
-            </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <label
+                      htmlFor="wire-sort"
+                      className="mono"
+                      style={{ fontSize: '11.5px', color: 'var(--ink-secondary)' }}
+                    >
+                      ORDER BY:
+                    </label>
+                    <select
+                      id="wire-sort"
+                      className="editorial-select"
+                      style={{ width: 'auto', padding: '4px 9px', fontSize: '12px' }}
+                      value={sortBy}
+                      onChange={(e) =>
+                        setSortBy(e.target.value as 'recent' | 'most-sources' | 'asymmetry')
+                      }
+                    >
+                      <option value="recent">Latest Wire Update</option>
+                      <option value="most-sources">Highest Source Count</option>
+                      <option value="asymmetry">Greatest Coverage Asymmetry</option>
+                    </select>
+                  </div>
+                </div>
 
-            <div className="wire-layout">
-              <div className="wire-main">
-                {filteredStories.length > 0 ? (
-                  <>
-                    <StoryCard
-                      story={filteredStories[0]}
-                      isLead
-                      sourcesMap={sourcesMap}
-                      customOverrides={customOverrides}
-                      onOpenStory={handleOpenStory}
-                    />
-                    <div className="story-list">
-                      {filteredStories.slice(1).map((story) => (
+                <div className="wire-layout">
+                  <div className="wire-main">
+                    {filteredStories.length > 0 ? (
+                      <>
                         <StoryCard
-                          key={story.id}
-                          story={story}
+                          story={filteredStories[0]}
+                          isLead
                           sourcesMap={sourcesMap}
                           customOverrides={customOverrides}
                           onOpenStory={handleOpenStory}
                         />
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <div className="panel-box" style={{ padding: '40px', textAlign: 'center' }}>
-                    No event clusters match “{searchQuery}” in {selectedCategory}.
-                  </div>
-                )}
-              </div>
-
-              {/* Right Broadsheet Rail */}
-              <aside className="wire-sidebar">
-                {/* Coverage Asymmetry Rail */}
-                <section className="rail-section">
-                  <h2 className="rail-title">
-                    <span>Coverage Asymmetry Watch</span>
-                    <button
-                      type="button"
-                      className="btn-editorial"
-                      style={{ padding: '2px 7px', fontSize: '10.5px' }}
-                      onClick={() => setActiveTab('asymmetry')}
-                    >
-                      All <ArrowUpRight size={11} />
-                    </button>
-                  </h2>
-                  <p className="rail-desc">
-                    Stories heavily covered by one political camp and overlooked by the other—paired
-                    with mandatory primary-source verification labels.
-                  </p>
-
-                  {asymmetricHighlights.map((story) => {
-                    const dist = computeCoverageDistribution(
-                      story.articles,
-                      customOverrides,
-                      sourcesMap
-                    );
-                    return (
+                        <div className="story-list">
+                          {filteredStories.slice(1).map((story) => (
+                            <StoryCard
+                              key={story.id}
+                              story={story}
+                              sourcesMap={sourcesMap}
+                              customOverrides={customOverrides}
+                              onOpenStory={handleOpenStory}
+                            />
+                          ))}
+                        </div>
+                      </>
+                    ) : (
                       <div
-                        key={story.id}
-                        className="asymmetry-item"
-                        onClick={() => handleOpenStory(story.id)}
+                        className="panel-box"
+                        style={{ padding: '40px', textAlign: 'center' }}
+                        role="status"
                       >
-                        <span className={`asymmetry-badge ${story.asymmetry.skewDirection}`}>
-                          {story.asymmetry.skewDirection === 'left-heavy'
-                            ? `Overlooked by Right · L ${dist.leftWingPct}% vs R ${dist.rightWingPct}%`
-                            : `Overlooked by Left · R ${dist.rightWingPct}% vs L ${dist.leftWingPct}%`}
-                        </span>
-                        <h3 className="asymmetry-headline">{story.neutralHeadline}</h3>
-                        <div className="mono" style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
-                          Guardrail: {formatVerificationLabel(story.verificationStatus)}
-                        </div>
+                        No event clusters match “{searchQuery}” in {selectedCategory}.
                       </div>
-                    );
-                  })}
-                </section>
-
-                {/* News vs Opinion Split Explainer */}
-                <section className="rail-section">
-                  <h2 className="rail-title">Desk Split Spotlight</h2>
-                  <p className="rail-desc">
-                    Why publisher-level scores mislead: several major papers run Center/High-Rigor
-                    newsrooms alongside strongly ideological Opinion boards.
-                  </p>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12.5px' }}>
-                    {sources
-                      .filter((s) => s.opinionDeskLean && s.opinionDeskLean !== s.defaultLean)
-                      .slice(0, 4)
-                      .map((src) => (
-                        <div
-                          key={src.id}
-                          style={{
-                            paddingBottom: '9px',
-                            borderBottom: '1px solid var(--rule-hairline)',
-                          }}
-                        >
-                          <div style={{ fontWeight: 700, marginBottom: '4px' }}>{src.name}</div>
-                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                            <span className={`lean-pill ${src.defaultLean}`}>
-                              News: {formatLeanLabel(src.defaultLean)}
-                            </span>
-                            {src.opinionDeskLean && (
-                              <span className={`lean-pill ${src.opinionDeskLean}`}>
-                                Opinion: {formatLeanLabel(src.opinionDeskLean)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))}
+                    )}
                   </div>
-                </section>
 
-                {/* Edition Balance & Local Diet Summary */}
-                <section className="rail-section">
-                  <h2 className="rail-title">Your Session Reading Ledger</h2>
-                  <p className="rail-desc">
-                    Private local tally of articles you have logged or clicked across the spectrum.
-                  </p>
-                  {readEntries.length > 0 ? (
-                    <SpectrumBar
-                      distribution={{
-                        left: readEntries.filter((e) => e.effectiveLean === 'left').length,
-                        leanLeft: readEntries.filter((e) => e.effectiveLean === 'lean-left').length,
-                        center: readEntries.filter((e) => e.effectiveLean === 'center').length,
-                        leanRight: readEntries.filter((e) => e.effectiveLean === 'lean-right')
-                          .length,
-                        right: readEntries.filter((e) => e.effectiveLean === 'right').length,
-                        total: readEntries.length,
-                        leftWingPct: Math.round(
-                          (readEntries.filter(
-                            (e) => e.effectiveLean === 'left' || e.effectiveLean === 'lean-left'
-                          ).length /
-                            readEntries.length) *
-                            100
-                        ),
-                        rightWingPct: Math.round(
-                          (readEntries.filter(
-                            (e) => e.effectiveLean === 'right' || e.effectiveLean === 'lean-right'
-                          ).length /
-                            readEntries.length) *
-                            100
-                        ),
-                        centerPct: Math.round(
-                          (readEntries.filter((e) => e.effectiveLean === 'center').length /
-                            readEntries.length) *
-                            100
-                        ),
-                      }}
-                      compact
-                    />
-                  ) : (
-                    <div className="mono" style={{ fontSize: '11.5px', color: 'var(--ink-muted)' }}>
-                      0 dispatches logged yet. Open any story dossier to log reads.
-                    </div>
-                  )}
-                </section>
-              </aside>
-            </div>
-          </>
-        )}
+                  {/* Right Broadsheet Rail */}
+                  <aside className="wire-sidebar" aria-label="Wire rail: asymmetry watch, desk split and reading ledger">
+                    {/* Coverage Asymmetry Rail */}
+                    <section className="rail-section" aria-labelledby="rail-asymmetry">
+                      <h2 className="rail-title" id="rail-asymmetry">
+                        <span>Coverage Asymmetry Watch</span>
+                        <button
+                          type="button"
+                          className="btn-editorial"
+                          style={{ padding: '2px 7px', fontSize: '10.5px' }}
+                          onClick={() => setView('asymmetry')}
+                        >
+                          All <ArrowUpRight size={11} aria-hidden="true" />
+                        </button>
+                      </h2>
+                      <p className="rail-desc">
+                        Stories heavily covered by one political camp and overlooked by the other—paired
+                        with mandatory primary-source verification labels.
+                      </p>
 
-        {activeTab === 'dossier' && activeStory && (
-          <StoryDossier
-            story={activeStory}
-            sourcesMap={sourcesMap}
-            customOverrides={customOverrides}
-            readArticleIds={readArticleIds}
-            onRecordRead={handleRecordRead}
-            onBack={() => setActiveTab('wire')}
-          />
-        )}
+                      {asymmetricHighlights.map((story) => {
+                        const dist = computeCoverageDistribution(
+                          story.articles,
+                          customOverrides,
+                          sourcesMap
+                        );
+                        return (
+                          <button
+                            key={story.id}
+                            type="button"
+                            className="asymmetry-item"
+                            onClick={() => handleOpenStory(story.id)}
+                          >
+                            <span className={`asymmetry-badge ${story.asymmetry.skewDirection}`}>
+                              {story.asymmetry.skewDirection === 'left-heavy'
+                                ? `Overlooked by Right · L ${dist.leftWingPct}% vs R ${dist.rightWingPct}%`
+                                : `Overlooked by Left · R ${dist.rightWingPct}% vs L ${dist.leftWingPct}%`}
+                            </span>
+                            <span className="asymmetry-headline">{story.neutralHeadline}</span>
+                            <span
+                              className="mono"
+                              style={{ fontSize: '11px', color: 'var(--ink-muted)' }}
+                            >
+                              Guardrail: {formatVerificationLabel(story.verificationStatus)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </section>
 
-        {activeTab === 'asymmetry' && (
-          <AsymmetryView
-            stories={stories}
-            sourcesMap={sourcesMap}
-            customOverrides={customOverrides}
-            onOpenStory={handleOpenStory}
-          />
-        )}
+                    {/* News vs Opinion Split Explainer */}
+                    <section className="rail-section" aria-labelledby="rail-desksplit">
+                      <h2 className="rail-title" id="rail-desksplit">
+                        Desk Split Spotlight
+                      </h2>
+                      <p className="rail-desc">
+                        Why publisher-level scores mislead: several major papers run Center/High-Rigor
+                        newsrooms alongside strongly ideological Opinion boards.
+                      </p>
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                          fontSize: '12.5px',
+                        }}
+                      >
+                        {sources
+                          .filter((s) => s.opinionDeskLean && s.opinionDeskLean !== s.defaultLean)
+                          .slice(0, 4)
+                          .map((src) => (
+                            <div
+                              key={src.id}
+                              style={{
+                                paddingBottom: '9px',
+                                borderBottom: '1px solid var(--rule-hairline)',
+                              }}
+                            >
+                              <div style={{ fontWeight: 700, marginBottom: '4px' }}>{src.name}</div>
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                <span className={`lean-pill ${src.defaultLean}`}>
+                                  News: {formatLeanLabel(src.defaultLean)}
+                                </span>
+                                {src.opinionDeskLean && (
+                                  <span className={`lean-pill ${src.opinionDeskLean}`}>
+                                    Opinion: {formatLeanLabel(src.opinionDeskLean)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    </section>
 
-        {activeTab === 'sources' && (
-          <SourceLedgerView
-            sources={sources}
-            customOverrides={customOverrides}
-            onOverrideChange={handleOverrideChange}
-            onResetAllOverrides={handleResetAllOverrides}
-          />
-        )}
+                    {/* Edition Balance & Local Diet Summary */}
+                    <section className="rail-section" aria-labelledby="rail-ledger">
+                      <h2 className="rail-title" id="rail-ledger">
+                        Your Session Reading Ledger
+                      </h2>
+                      <p className="rail-desc">
+                        Private local tally of articles you have logged or clicked across the spectrum.
+                      </p>
+                      {readEntries.length > 0 ? (
+                        <SpectrumBar
+                          distribution={{
+                            left: readEntries.filter((e) => e.effectiveLean === 'left').length,
+                            leanLeft: readEntries.filter((e) => e.effectiveLean === 'lean-left').length,
+                            center: readEntries.filter((e) => e.effectiveLean === 'center').length,
+                            leanRight: readEntries.filter((e) => e.effectiveLean === 'lean-right')
+                              .length,
+                            right: readEntries.filter((e) => e.effectiveLean === 'right').length,
+                            total: readEntries.length,
+                            leftWingPct: Math.round(
+                              (readEntries.filter(
+                                (e) =>
+                                  e.effectiveLean === 'left' ||
+                                  e.effectiveLean === 'lean-left'
+                              ).length /
+                                readEntries.length) *
+                                100
+                            ),
+                            rightWingPct: Math.round(
+                              (readEntries.filter(
+                                (e) =>
+                                  e.effectiveLean === 'right' ||
+                                  e.effectiveLean === 'lean-right'
+                              ).length /
+                                readEntries.length) *
+                                100
+                            ),
+                            centerPct: Math.round(
+                              (readEntries.filter((e) => e.effectiveLean === 'center').length /
+                                readEntries.length) *
+                                100
+                            ),
+                          }}
+                          compact
+                        />
+                      ) : (
+                        <div
+                          className="mono"
+                          style={{ fontSize: '11.5px', color: 'var(--ink-muted)' }}
+                        >
+                          0 dispatches logged yet. Open any story to log reads.
+                        </div>
+                      )}
+                    </section>
+                  </aside>
+                </div>
+              </>
+            )}
 
-        {activeTab === 'studio' && (
-          <WireDeskStudio
-            sources={sources}
-            runtimeMode={runtimeMode}
-            staticGeneratedAt={staticGeneratedAt}
-            onPublishClusters={handlePublishClusters}
-            onOpenStory={handleOpenStory}
-          />
-        )}
+            {view === 'sections' && (
+              <SectionsView
+                stories={stories}
+                onOpenSection={handleOpenSection}
+                onOpenStory={handleOpenStory}
+              />
+            )}
 
-        {activeTab === 'diet' && (
-          <ReadingDietView
-            entries={readEntries}
-            sourcesMap={sourcesMap}
-            onClearLedger={handleClearLedger}
-          />
-        )}
+            {view === 'story' && activeStory && (
+              <StoryView
+                story={activeStory}
+                sourcesMap={sourcesMap}
+                customOverrides={customOverrides}
+                readArticleIds={readArticleIds}
+                onRecordRead={handleRecordRead}
+                onBackToWire={() => setView('wire')}
+                onBackToSection={(category) => {
+                  setSelectedCategory(category);
+                  setView('wire');
+                }}
+                focus={storyFocus}
+                onFocusChange={setStoryFocus}
+              />
+            )}
 
-        {activeTab === 'methodology' && <MethodologyView />}
+            {view === 'asymmetry' && (
+              <AsymmetryView
+                stories={stories}
+                sourcesMap={sourcesMap}
+                customOverrides={customOverrides}
+                onOpenStory={handleOpenStory}
+              />
+            )}
+
+            {view === 'sources' && (
+              <SourceLedgerView
+                sources={sources}
+                customOverrides={customOverrides}
+                onOverrideChange={handleOverrideChange}
+                onResetAllOverrides={handleResetAllOverrides}
+              />
+            )}
+
+            {view === 'studio' && (
+              <WireDeskStudio
+                sources={sources}
+                runtimeMode={runtimeMode}
+                staticGeneratedAt={staticGeneratedAt}
+                onPublishClusters={handlePublishClusters}
+                onOpenStory={handleOpenStory}
+              />
+            )}
+
+            {view === 'diet' && (
+              <ReadingDietView
+                entries={readEntries}
+                sourcesMap={sourcesMap}
+                onClearLedger={handleClearLedger}
+              />
+            )}
+
+            {view === 'methodology' && <MethodologyView />}
+          </motion.div>
+        </AnimatePresence>
       </main>
 
       <footer className="site-footer">
@@ -736,13 +840,13 @@ export const App: React.FC = () => {
             <strong className="serif" style={{ fontSize: '16px', color: 'var(--ink-primary)' }}>
               PARALLAX WIRE
             </strong>{' '}
-            · Cross-Spectrum News Aggregation, Lexical Framing & Media Ownership Ledger.
+            · Cross-Spectrum News Aggregation, Lexical Framing &amp; Media Ownership Ledger.
           </div>
           <div className="mono" style={{ fontSize: '11.5px' }}>
-            ZERO REMOTE TRACKING · UNPAYWALLED OWNERSHIP & RIGOR · ARTICLE-LEVEL DESK SEPARATION
+            ZERO REMOTE TRACKING · UNPAYWALLED OWNERSHIP &amp; RIGOR · ARTICLE-LEVEL DESK SEPARATION
           </div>
         </div>
       </footer>
-    </div>
+    </MotionConfig>
   );
 };

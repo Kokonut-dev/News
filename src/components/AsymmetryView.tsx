@@ -75,6 +75,7 @@ export const AsymmetryView: React.FC<Props> = ({
                 key={key}
                 type="button"
                 className={`desk-chip ${directionFilter === key ? 'active' : ''}`}
+                aria-pressed={directionFilter === key}
                 onClick={() => setDirectionFilter(key)}
               >
                 {label}
@@ -138,12 +139,15 @@ export const AsymmetryView: React.FC<Props> = ({
                   </span>
                 </div>
 
-                <h2
-                  className="serif"
-                  style={{ fontSize: '21px', lineHeight: 1.25, margin: '0 0 8px', cursor: 'pointer' }}
-                  onClick={() => onOpenStory(story.id)}
-                >
-                  {story.neutralHeadline}
+                <h2 style={{ fontSize: '21px', lineHeight: 1.25, margin: '0 0 8px' }}>
+                  <button
+                    type="button"
+                    className="headline-open-btn serif"
+                    onClick={() => onOpenStory(story.id)}
+                    aria-label={`Open full central article: ${story.neutralHeadline}`}
+                  >
+                    {story.neutralHeadline}
+                  </button>
                 </h2>
 
                 <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', margin: '0 0 12px' }}>
