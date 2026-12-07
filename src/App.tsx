@@ -211,7 +211,14 @@ export const App: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handlePublishClusters = (newClusters: StoryCluster[]) => {
+  const handlePublishClusters = (
+    newClusters: StoryCluster[],
+    fullServerStories?: StoryCluster[]
+  ) => {
+    if (Array.isArray(fullServerStories) && fullServerStories.length > 0) {
+      setStories(fullServerStories);
+      return;
+    }
     setStories((prev) => {
       const existingIds = new Set(prev.map((s) => s.id));
       const uniqueNew = newClusters.filter((c) => !existingIds.has(c.id));
@@ -633,6 +640,7 @@ export const App: React.FC = () => {
 
         {activeTab === 'studio' && (
           <WireDeskStudio
+            sources={sources}
             onPublishClusters={handlePublishClusters}
             onOpenStory={handleOpenStory}
           />

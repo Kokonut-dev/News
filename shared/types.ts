@@ -134,6 +134,29 @@ export interface CoverageDistribution {
   rightWingPct: number; // leanRight + right
 }
 
+export interface RssFeedSubscription {
+  id: string;
+  sourceId: string;
+  name: string;
+  feedUrl: string;
+  category: StoryCategory;
+  enabled: boolean;
+  lastPolledAt: string | null;
+  lastStatus: 'never' | 'ok' | 'network-restricted' | 'error';
+  lastError: string | null;
+  itemsIngested: number;
+}
+
+export interface PollerStatusSummary {
+  totalFeeds: number;
+  enabledFeeds: number;
+  lastCycleAt: string | null;
+  autoPollMinutes: number;
+  persistedClustersCount: number;
+  persistedDispatchesCount: number;
+  databasePath: string;
+}
+
 export interface AnalyzedHeadlineResult {
   headline: string;
   excerpt: string;
