@@ -24,10 +24,14 @@ import {
   RawDispatchInput,
 } from '../../shared/analyzer';
 import { formatLeanLabel, formatRelativeUtc } from '../utils/labels';
+import { parseRssXmlInBrowser } from '../utils/browserXml';
+import { DEFAULT_RSS_FEEDS } from '../../shared/defaultFeeds';
 import { SpectrumBar } from './SpectrumBar';
 
 interface Props {
   sources: NewsSource[];
+  runtimeMode?: 'server-sqlite' | 'github-pages-static';
+  staticGeneratedAt?: string | null;
   onPublishClusters: (clusters: StoryCluster[], fullServerStories?: StoryCluster[]) => void;
   onOpenStory: (storyId: string) => void;
 }
@@ -82,6 +86,8 @@ const SAMPLE_RSS_XML = `<?xml version="1.0" encoding="UTF-8"?>
 
 export const WireDeskStudio: React.FC<Props> = ({
   sources,
+  runtimeMode = 'server-sqlite',
+  staticGeneratedAt = null,
   onPublishClusters,
   onOpenStory,
 }) => {
@@ -124,23 +130,75 @@ export const WireDeskStudio: React.FC<Props> = ({
     (async () => {
       try {
         const res = await fetch('/api/feeds');
-        if (!cancelled && res.ok) {
+        const ct = res.headers.get('content-type') || '';
+        if (!cancelled && res.ok && ct.includes('application/json')) {
           const data = await res.json();
           setFeeds(data.feeds || []);
           setPollerSummary(data.summary || null);
+          return;
         }
       } catch {
-        // ignore if offline
+        // Static GitHub Pages fallback below
+      }
+
+      try {
+        const staticRes = await fetch('./live-wire.json', { cache: 'no-store' });
+        if (!cancelled && staticRes.ok) {
+          const snap = await staticRes.json();
+          if (Array.isArray(snap?.feeds)) {
+            setFeeds(snap.feeds);
+            return;
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      if (!cancelled) {
+        setFeeds(
+          DEFAULT_RSS_FEEDS.map((f) => ({
+            ...f,
+            lastPolledAt: staticGeneratedAt,
+            lastStatus: 'never',
+            lastError: null,
+            itemsIngested: 0,
+          }))
+        );
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [staticGeneratedAt]);
 
   const handleTriggerPoll = async (feedId?: string) => {
     setIsPolling(true);
     setPollerBanner('');
+    if (runtimeMode === 'github-pages-static') {
+      try {
+        const staticRes = await fetch(`./live-wire.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (staticRes.ok) {
+          const snap = await staticRes.json();
+          if (Array.isArray(snap?.feeds)) setFeeds(snap.feeds);
+          if (Array.isArray(snap?.stories)) onPublishClusters([], snap.stories);
+          setPollerBanner(
+            `Reloaded latest GitHub Pages live-wire.json snapshot (generated ${
+              snap.generatedAt ? formatRelativeUtc(snap.generatedAt) : 'recently'
+            } from ${snap.feedsSucceeded || 0}/${snap.feedsAttempted || 28} live RSS feeds via GitHub Actions).`
+          );
+          return;
+        }
+      } catch {
+        // ignore
+      } finally {
+        setIsPolling(false);
+      }
+      setPollerBanner(
+        'Running on static GitHub Pages: live RSS feeds are polled every 30 minutes by GitHub Actions (.github/workflows/deploy-pages.yml).'
+      );
+      return;
+    }
+
     try {
       const res = await fetch('/api/feeds/poll', {
         method: 'POST',
@@ -276,12 +334,36 @@ export const WireDeskStudio: React.FC<Props> = ({
         );
       }
     } else {
+      if (runtimeMode === 'github-pages-static') {
+        try {
+          const parsedLocal = parseRssXmlInBrowser(rssXml);
+          setGeneratedClusters(parsedLocal.clusters);
+          if (publish) {
+            onPublishClusters(parsedLocal.clusters);
+            setStatusMessage(
+              `Parsed ${parsedLocal.parsedItemsCount} RSS items client-side and saved ${parsedLocal.clusters.length} story cluster(s) to Front Wire.`
+            );
+          } else {
+            setStatusMessage(
+              `Previewed ${parsedLocal.parsedItemsCount} RSS items → ${parsedLocal.clusters.length} event cluster(s).`
+            );
+          }
+        } catch (err) {
+          setStatusMessage(err instanceof Error ? err.message : 'Invalid RSS XML');
+        }
+        return;
+      }
+
       try {
         const resp = await fetch('/api/ingest-rss', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ xml: rssXml, publishToWire: publish }),
         });
+        const ct = resp.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+          throw new Error('Static mode fallback');
+        }
         const data = await resp.json();
         if (!resp.ok) {
           setStatusMessage(`RSS Error: ${data.error || 'Invalid XML'}`);
@@ -298,8 +380,19 @@ export const WireDeskStudio: React.FC<Props> = ({
             `Previewed ${data.parsedItemsCount} RSS items → ${data.clusters.length} event cluster(s).`
           );
         }
-      } catch (err) {
-        setStatusMessage(err instanceof Error ? err.message : 'RSS parse request failed');
+      } catch {
+        try {
+          const parsedLocal = parseRssXmlInBrowser(rssXml);
+          setGeneratedClusters(parsedLocal.clusters);
+          if (publish) {
+            onPublishClusters(parsedLocal.clusters);
+            setStatusMessage(
+              `Parsed ${parsedLocal.parsedItemsCount} RSS items client-side and published ${parsedLocal.clusters.length} cluster(s) to Front Wire.`
+            );
+          }
+        } catch (xmlErr) {
+          setStatusMessage(xmlErr instanceof Error ? xmlErr.message : 'RSS parse request failed');
+        }
       }
     }
   };

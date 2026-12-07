@@ -157,6 +157,17 @@ export interface PollerStatusSummary {
   databasePath: string;
 }
 
+export interface StaticWireSnapshot {
+  generatedAt: string;
+  mode: 'github-actions-live' | 'seeded-fallback';
+  feedsAttempted: number;
+  feedsSucceeded: number;
+  rawDispatchesFetched: number;
+  liveClusterCount: number;
+  feeds: RssFeedSubscription[];
+  stories: StoryCluster[];
+}
+
 export interface AnalyzedHeadlineResult {
   headline: string;
   excerpt: string;

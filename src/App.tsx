@@ -41,6 +41,7 @@ const CATEGORIES: Array<'All Desks' | StoryCategory> = [
 const OVERRIDES_STORAGE_KEY = 'parallax_source_overrides_v1';
 const DIET_STORAGE_KEY = 'parallax_reading_ledger_v1';
 const THEME_STORAGE_KEY = 'parallax_paper_theme_v1';
+const CUSTOM_CLUSTERS_STORAGE_KEY = 'parallax_static_custom_clusters_v1';
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('wire');
@@ -93,29 +94,76 @@ export const App: React.FC = () => {
     }
   }, [theme]);
 
-  // Hydrate from Express backend when available
+  const [runtimeMode, setRuntimeMode] = useState<'server-sqlite' | 'github-pages-static'>(
+    'server-sqlite'
+  );
+  const [staticGeneratedAt, setStaticGeneratedAt] = useState<string | null>(null);
+
+  // Hydrate from Express backend when running full-stack, OR from ./live-wire.json on GitHub Pages
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      let loadedFromApi = false;
       try {
         const [storiesRes, sourcesRes] = await Promise.all([
           fetch('/api/stories'),
           fetch('/api/sources'),
         ]);
-        if (!cancelled && storiesRes.ok) {
+        const contentType = storiesRes.headers.get('content-type') || '';
+        if (!cancelled && storiesRes.ok && contentType.includes('application/json')) {
           const data = await storiesRes.json();
           if (Array.isArray(data.stories) && data.stories.length > 0) {
             setStories(data.stories);
+            setRuntimeMode('server-sqlite');
+            loadedFromApi = true;
           }
         }
-        if (!cancelled && sourcesRes.ok) {
+        if (
+          !cancelled &&
+          sourcesRes.ok &&
+          (sourcesRes.headers.get('content-type') || '').includes('application/json')
+        ) {
           const data = await sourcesRes.json();
           if (Array.isArray(data.sources) && data.sources.length > 0) {
             setSources(data.sources);
           }
         }
       } catch {
-        // Initial static edition remains active
+        // Not running behind Express API — fall through to GitHub Pages static JSON wire
+      }
+
+      if (!loadedFromApi && !cancelled) {
+        setRuntimeMode('github-pages-static');
+        let localCustom: StoryCluster[] = [];
+        try {
+          const rawSaved = localStorage.getItem(CUSTOM_CLUSTERS_STORAGE_KEY);
+          if (rawSaved) localCustom = JSON.parse(rawSaved);
+        } catch {
+          // ignore
+        }
+
+        try {
+          const staticRes = await fetch('./live-wire.json', { cache: 'no-store' });
+          if (!cancelled && staticRes.ok) {
+            const snapshot = await staticRes.json();
+            if (snapshot?.generatedAt) {
+              setStaticGeneratedAt(snapshot.generatedAt);
+            }
+            if (Array.isArray(snapshot?.stories) && snapshot.stories.length > 0) {
+              setStories([...localCustom, ...snapshot.stories]);
+              setSelectedStoryId(
+                localCustom[0]?.id || snapshot.stories[0]?.id || INITIAL_STORY_CLUSTERS[0].id
+              );
+              return;
+            }
+          }
+        } catch {
+          // Fallback to bundled stories + localStorage clusters
+        }
+
+        if (!cancelled && localCustom.length > 0) {
+          setStories([...localCustom, ...INITIAL_STORY_CLUSTERS]);
+        }
       }
     })();
     return () => {
@@ -222,7 +270,21 @@ export const App: React.FC = () => {
     setStories((prev) => {
       const existingIds = new Set(prev.map((s) => s.id));
       const uniqueNew = newClusters.filter((c) => !existingIds.has(c.id));
-      return [...uniqueNew, ...prev];
+      const next = [...uniqueNew, ...prev];
+      if (runtimeMode === 'github-pages-static') {
+        try {
+          const prevSaved: StoryCluster[] = JSON.parse(
+            localStorage.getItem(CUSTOM_CLUSTERS_STORAGE_KEY) || '[]'
+          );
+          localStorage.setItem(
+            CUSTOM_CLUSTERS_STORAGE_KEY,
+            JSON.stringify([...uniqueNew, ...prevSaved])
+          );
+        } catch {
+          // ignore storage quota
+        }
+      }
+      return next;
     });
   };
 
@@ -641,6 +703,8 @@ export const App: React.FC = () => {
         {activeTab === 'studio' && (
           <WireDeskStudio
             sources={sources}
+            runtimeMode={runtimeMode}
+            staticGeneratedAt={staticGeneratedAt}
             onPublishClusters={handlePublishClusters}
             onOpenStory={handleOpenStory}
           />
